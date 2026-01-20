@@ -1,0 +1,201 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Profile {
+  id                     String    @id @default(uuid())
+  email                  String    @unique
+  displayName            String?   @map("display_name")
+  avatarUrl              String?   @map("avatar_url")
+  timezone               String    @default("UTC")
+  preferredStudyDuration Int       @default(25) @map("preferred_study_duration")
+  breakDuration          Int       @default(5) @map("break_duration")
+  dailyGoalHours         Decimal   @default(2.0) @map("daily_goal_hours") @db.Decimal(3, 1)
+  aiProvider             String    @default("anthropic") @map("ai_provider")
+  currentStreak          Int       @default(0) @map("current_streak")
+  longestStreak          Int       @default(0) @map("longest_streak")
+  lastStudyDate          DateTime? @map("last_study_date") @db.Date
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  studyPlans    StudyPlan[]
+  sessions      StudySession[]
+  conversations Conversation[]
+  materials     Material[]
+  checkins      Checkin[]
+
+  @@map("profiles")
+}
+
+model StudyPlan {
+  id                    String   @id @default(uuid())
+  userId                String   @map("user_id")
+  title                 String
+  description           String?
+  examDate              DateTime @map("exam_date") @db.Date
+  status                String   @default("active")
+  availableDays         String[] @default(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]) @map("available_days")
+  hoursPerDay           Decimal  @default(2.0) @map("hours_per_day") @db.Decimal(3, 1)
+  preferredTime         String   @default("morning") @map("preferred_time")
+  totalSessionsPlanned  Int      @default(0) @map("total_sessions_planned")
+  sessionsCompleted     Int      @default(0) @map("sessions_completed")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  user      Profile        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topics    Topic[]
+  sessions  StudySession[]
+  materials Material[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([examDate])
+  @@map("study_plans")
+}
+
+model Topic {
+  id              String   @id @default(uuid())
+  planId          String   @map("plan_id")
+  name            String
+  description     String?
+  confidenceLevel Int      @default(3) @map("confidence_level")
+  priority        Int      @default(5)
+  estimatedHours  Decimal  @default(1.0) @map("estimated_hours") @db.Decimal(4, 1)
+  hoursStudied    Decimal  @default(0.0) @map("hours_studied") @db.Decimal(4, 1)
+  status          String   @default("pending")
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  plan          StudyPlan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  sessions      StudySession[]
+  conversations Conversation[]
+
+  @@index([planId])
+  @@index([status])
+  @@map("topics")
+}
+
+model StudySession {
+  id                    String    @id @default(uuid())
+  planId                String    @map("plan_id")
+  topicId               String?   @map("topic_id")
+  userId                String    @map("user_id")
+  scheduledDate         DateTime  @map("scheduled_date") @db.Date
+  scheduledStartTime    DateTime? @map("scheduled_start_time") @db.Time
+  durationMinutes       Int       @default(25) @map("duration_minutes")
+  status                String    @default("scheduled")
+  startedAt             DateTime? @map("started_at")
+  completedAt           DateTime? @map("completed_at")
+  actualDurationMinutes Int?      @map("actual_duration_minutes")
+  notes                 String?
+  rescheduledFromId     String?   @map("rescheduled_from")
+  rescheduledToId       String?   @map("rescheduled_to")
+  rescheduleReason      String?   @map("reschedule_reason")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  plan            StudyPlan      @relation(fields: [planId], references: [id], onDelete: Cascade)
+  topic           Topic?         @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  user            Profile        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  rescheduledFrom StudySession?  @relation("Reschedule", fields: [rescheduledFromId], references: [id])
+  rescheduledTo   StudySession?  @relation("Reschedule")
+  conversations   Conversation[]
+  checkins        Checkin[]
+
+  @@index([userId])
+  @@index([planId])
+  @@index([scheduledDate])
+  @@index([status])
+  @@map("study_sessions")
+}
+
+model Conversation {
+  id           String   @id @default(uuid())
+  userId       String   @map("user_id")
+  sessionId    String?  @map("session_id")
+  topicId      String?  @map("topic_id")
+  title        String?
+  contextType  String   @default("general") @map("context_type")
+  messageCount Int      @default(0) @map("message_count")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user     Profile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session  StudySession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  topic    Topic?        @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  messages Message[]
+
+  @@index([userId])
+  @@index([sessionId])
+  @@map("conversations")
+}
+
+model Message {
+  id                String   @id @default(uuid())
+  conversationId    String   @map("conversation_id")
+  role              String
+  content           String
+  modelUsed         String?  @map("model_used")
+  tokensUsed        Int?     @map("tokens_used")
+  isHomeworkRequest Boolean  @default(false) @map("is_homework_request")
+  socraticDepth     Int      @default(0) @map("socratic_depth")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+model Material {
+  id               String   @id @default(uuid())
+  userId           String   @map("user_id")
+  planId           String?  @map("plan_id")
+  name             String
+  type             String
+  filePath         String?  @map("file_path")
+  fileSize         Int?     @map("file_size")
+  originalUrl      String?  @map("original_url")
+  extractedText    String?  @map("extracted_text")
+  extractionStatus String   @default("pending") @map("extraction_status")
+  pageCount        Int?     @map("page_count")
+  wordCount        Int?     @map("word_count")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  user Profile    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan StudyPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([planId])
+  @@map("materials")
+}
+
+model Checkin {
+  id             String    @id @default(uuid())
+  userId         String    @map("user_id")
+  sessionId      String?   @map("session_id")
+  type           String
+  message        String
+  acknowledged   Boolean   @default(false)
+  acknowledgedAt DateTime? @map("acknowledged_at")
+  userResponse   String?   @map("user_response")
+  scheduledFor   DateTime  @map("scheduled_for")
+  sentAt         DateTime? @map("sent_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  user    Profile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session StudySession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([scheduledFor])
+  @@index([type])
+  @@map("checkins")
+}
